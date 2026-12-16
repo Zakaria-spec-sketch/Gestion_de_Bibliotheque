@@ -1,0 +1,40 @@
+<div class="reader">
+<div class="volume" aria-hidden="true">
+<div class="jacket"><b>✦</b><em>Rochd</em><b>❧</b></div>
+{% for name,line,sky,ink,accent in [
+('Découvrir','Chaque livre ouvre une porte.','#eab16e','#184e48','#cc633f'),
+('Explorer','Une idée en appelle une autre.','#365970','#112f3d','#659895'),
+('Imaginer','La suite vous appartient.','#eca480','#543447','#b94e42')] %}
+<div class="spread" {{'hidden' if not loop.first}}>
+<div class="leaf verso">
+<svg viewBox="0 0 150 192" width="100%" height="100%">
+<defs><clipPath id="arch{{loop.index}}"><path d="M14 168V78a61 61 0 0 1 122 0v90Z"/></clipPath></defs>
+<g clip-path="url(#arch{{loop.index}})">
+<rect width="150" height="192" fill="{{sky}}"/>
+<circle cx="83" cy="67" r="28" fill="#fff1be"/>
+{% if loop.index==2 %}
+<circle cx="95" cy="58" r="26" fill="{{sky}}"/>
+{% for x,y in [(38,52),(58,32),(105,91),(120,58),(39,87)] %}<path transform="translate({{x}} {{y}})" fill="#fff1be" d="M0 -6L1 -1 5 0 1 1 0 6 -1 1 -5 0 -1 -1Z"/>{% endfor %}
+{% else %}
+<path d="M28 77q5 -2 10 3q3 -7 10 -7M47 62q4 -1 7 2q2 -5 7 -5" stroke="{{ink}}" fill="none"/>
+{% endif %}
+{% if loop.index==1 %}
+<path fill="{{accent}}" d="M0 125L44 76 86 118 123 82 150 107V176H0Z"/>
+<path fill="{{ink}}" d="M0 102Q64 147 150 103V173H0Z"/>
+<path fill="#f8d79c" d="M72 121Q117 128 82 139T97 170H52Q31 151 73 139T72 121"/>
+{% elif loop.index==2 %}
+<path fill="{{accent}}" d="M0 138L64 98 98 126 150 85V180H0Z"/>
+{% for x in range(10,155,13) %}<path transform="translate({{x}} {{107+(x*7)%35}})" d="M0 0L-13 47H-5V72H5V47H13Z" fill="{{ink}}"/>{% endfor %}
+{% else %}
+<path fill="{{accent}}" d="M0 93H150V180H0Z"/>
+{% for i in range(8) %}<path d="M{{57+i*3}} {{96+i*7}}h{{48-i*5}}" stroke="#ffe6ab" stroke-width="2"/>{% endfor %}
+<path fill="{{ink}}" d="M0 95L32 108 58 155 150 135V180H0Z"/>
+<path d="M102 129V94L119 126H89L99 104V125M87 129H123L117 135H92Z" fill="{{ink}}"/>
+{% endif %}
+</g></svg></div>
+<div class="leaf recto"><span>✦</span><em>{{name}}</em><i></i>{{line}}<small>0{{loop.index}}</small></div>
+</div>
+{% endfor %}
+</div>
+{% set count=3 %}{% include 'turns.html' %}
+</div>

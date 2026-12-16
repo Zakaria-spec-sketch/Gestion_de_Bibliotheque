@@ -1,0 +1,17 @@
+<aside class="reader featured" aria-label="Les plus empruntés">
+<div class="volume">
+{% for book in top %}
+<div class="spread" {{'hidden' if not loop.first}}>
+<div class="leaf verso">
+<span>PALMARÈS</span><strong>{{loop.index}}</strong>
+<span>{{book.nb_emprunts}} prêt{{'s' if book.nb_emprunts>1}}</span>
+</div>
+<div class="leaf recto"><span aria-hidden="true">✦</span>
+<a href="/ouvrages/{{book.isbn}}">{{book.titre}}</a>
+<i></i><small>ROCHD</small></div>
+</div>
+{% endfor %}
+<div class="binding" aria-hidden="true"><div>✦<em>Rochd</em>✦</div></div>
+</div>
+{% set count=top|length %}{% include 'turns.html' %}
+</aside>

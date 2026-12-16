@@ -1,0 +1,37 @@
+{% extends 'base.html' %}
+{% macro act(op,key,label) %}
+<form method="post" action="/espace/{{op}}/{{key}}"><button>{{label}}</button></form>
+{% endmacro %}
+{% macro book(b) %}
+<div style="border-top:1px solid var(--bd);padding:16px 0">
+<b>{{b.titre}}</b><p>{{b.auteurs}} · {{b.theme}}</p>
+<div class="row">
+{% if b.isbn in reserved %}<span class="tag g">Réservation active</span>
+{% elif b.free>0 %}<span class="tag g">{{b.free}} en rayon</span>
+{% elif b.nb_exemplaires %}{{act('reserve',b.isbn,'Réserver')}}
+{% else %}Hors stock{% endif %}
+{{act('remove' if b.liked else 'like',b.isbn,'♥ Retirer' if b.liked else '♡ Favori')}}</div></div>
+{% endmacro %}
+{% block c %}
+<section class="hero"><small>MON ESPACE · {{a.numero_carte}}</small><h1>Bonjour, {{a.prenom}}</h1>
+<p>{{loans|length}} / {{a.quota_emprunts}} prêts &nbsp; · &nbsp; {{holds|length}} réservation(s) &nbsp; · &nbsp; {{favorites|length}} favori(s) &nbsp; · &nbsp; {{loans|selectattr('jours_retard')|list|length}} retard(s)</p>
+<form action="/espace#catalogue"><input name="q" value="{{search}}" aria-label="Recherche" placeholder="Titre, auteur, thème ou ISBN"><button>Rechercher</button></form></section>
+{% include 'tree.html' %}
+<div class="g2"><section class="card"><h2>Mes prêts</h2>
+{% for l in loans %}<p><b>{{l.titre}}</b></p>
+<div class="row">{{l.date_retour_prevue}}
+{% if l.jours_retard %}<span class="tag">{{l.jours_retard}} j de retard</span>
+{% elif l.extended %}Déjà prolongé
+{% else %}{{act('renew',l.id_emprunt,'Prolonger de '~a.duree_pret_jours~' j')}}{% endif %}</div>
+{% else %}Aucun prêt en cours.{% endfor %}</section>
+<section class="card"><h2>Mes réservations</h2>
+{% for h in holds %}<p><b>{{h.titre}}</b></p>
+{% if h.statut=='DISPONIBLE' %}<span class="tag g">À retirer à la bibliothèque</span>
+{% else %}<div class="row">En attente depuis le {{h.date_reservation}} {{act('cancel',h.id_reservation,'Annuler')}}</div>{% endif %}
+{% else %}Aucune réservation.{% endfor %}</section></div>
+<section class="card"><h2>Pour vous</h2><small>Livres disponibles, en priorité dans les thèmes de vos emprunts.</small>
+<div class="shelf">{% for b in picks %}{{book(b)}}{% else %}Aucune suggestion.{% endfor %}</div></section>
+<section class="card"><h2>Mes favoris</h2><div class="shelf">{% for b in favorites %}{{book(b)}}{% else %}Ajoutez un titre depuis le catalogue.{% endfor %}</div></section>
+<section class="card" id="catalogue"><h2>Catalogue{% if search %} · {{search}} <a href="/espace#catalogue">Tout afficher</a>{% endif %}</h2>
+<div class="shelf">{% for b in books %}{{book(b)}}{% else %}Aucun résultat.{% endfor %}</div></section>
+{% endblock %}

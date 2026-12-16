@@ -1,0 +1,24 @@
+<section class="card">
+<div class="heading"><h2>Activité de la bibliothèque</h2><small>Historique complet sauf indication contraire</small></div>
+<div class="g2">
+{% for label,n,total in [('Exemplaires libres sur le fonds actif',rates.free,rates.total),('Retours tardifs sur les prêts terminés',rates.late,rates.returned)] %}
+<div class="rate"><span aria-hidden="true" style="--amount:{{100*n/total if total else 0}}%"></span><div><small>{{label}}</small><p><b style="font: bold 28px Georgia">{{ ((100*n/total)|round(1)|string ~ ' %') if total else '—' }}</b> · {{n}} / {{total}}</p></div></div>
+{% endfor %}
+</div><div class="chart-nav" hidden></div><div class="charts">
+{% for title,rows in charts %}
+<div class="chart"><h2>{{title}}</h2>
+{% set peak=rows|map(attribute=1)|max or 1 %}
+{% for label,n in rows %}
+<div style="display:grid;grid-template-columns:42% 1fr 3ch;align-items:center;gap:10px;margin:10px 0">
+<span>{{['Dimanche','Lundi','Mardi','Mercredi','Jeudi','Vendredi','Samedi'][label|int] if title=='Prêts par jour' else label}}</span>
+<div style="background:#e8eee9;border-radius:8px"><div class="bar" style="height:10px;border-radius:8px;background:{{'#bd7729' if n==peak else '#247563'}};width:{{100*n/peak}}%"></div></div><b>{{n}}</b></div>
+{% else %}Aucun prêt.{% endfor %}</div>
+{% endfor %}
+</div></section>
+<div class="g2">
+{% for title,rows in [('Achats à envisager',demand),('Jamais empruntés',unused)] %}
+<details class="card"><summary style="cursor:pointer"><b>{{title}} · {{rows|length}}</b></summary>
+{% for b in rows %}<p><a href="/ouvrages/{{b.isbn}}">{{b.titre}}</a>
+{% if b.nb_en_attente %}<span class="tag">{{b.nb_en_attente}} en attente</span> · {{b.nb_exemplaires}} ex.{% endif %}</p>
+{% else %}<p>Aucun titre.</p>{% endfor %}</details>
+{% endfor %}</div>

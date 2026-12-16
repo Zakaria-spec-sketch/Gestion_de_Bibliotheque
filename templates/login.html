@@ -1,0 +1,18 @@
+{% extends 'base.html' %}{% block c %}
+<section class="welcome">
+<div class="hero">
+<small>BIBLIOTHÈQUE UNIVERSITAIRE</small>
+<h1>Bienvenue sur <em>Rochd</em></h1>
+{% include 'book.html' %}
+</div>
+<form method="post" class="signin">
+<small>MON ESPACE</small>
+<h2>Connexion</h2>
+<label>N° de carte ou identifiant du personnel
+<input name="card" required autocomplete="username" placeholder="Votre identifiant"></label>
+<label>Mot de passe
+<input name="password" type="password" required autocomplete="current-password" placeholder="Votre mot de passe"></label>
+<button>Se connecter <span>→</span></button>
+<p>Première connexion étudiant ? Demandez votre mot de passe à la bibliothèque.</p>
+</form></section>
+{% endblock %}

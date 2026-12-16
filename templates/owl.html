@@ -1,0 +1,16 @@
+<button type="button" id="rochdi" aria-label="Saluer Rochdi, la chouette" title="Rochdi">
+<svg width="62" height="58" viewBox="0 0 100 96" aria-hidden="true">
+<path d="M17 89H83" stroke="#b77832" stroke-width="5" stroke-linecap="round"/>
+<path fill="#164b44" d="M15 4Q35 17 50 14Q65 17 85 4L81 29C102 105 -2 105 19 29Z"/>
+<ellipse cx="50" cy="60" rx="23" ry="25" fill="#dfac5c"/>
+{% for x in [34,66] %}
+<circle cx="{{x}}" cy="39" r="18" fill="#fff1cf"/>
+<g class="gaze"><circle cx="{{x}}" cy="39" r="9" fill="#112f33"/><circle cx="{{x-3}}" cy="36" r="3" fill="white"/></g>
+<path class="lid" d="M{{x-9}} 39q9 10 18 0" fill="none" stroke="#183932" stroke-width="3"/>
+{% endfor %}
+<path fill="#b85b29" d="M43 50H57L50 60Z"/>
+<g class="mini"><path d="M21 61Q41 57 50 67Q59 57 79 61V84Q63 81 50 89Q37 81 21 84Z" fill="#fff0c8" stroke="#aa542e" stroke-width="3"/><path d="M50 67V88" stroke="#aa542e"/></g>
+{% for side in ['','translate(100 0) scale(-1 1)'] %}
+<g transform="{{side}}"><path class="wing" d="M19 48Q-1 64 15 82Q36 71 28 53Z" fill="#287369" stroke="#15433c" stroke-width="2"/></g>
+{% endfor %}
+</svg></button>
