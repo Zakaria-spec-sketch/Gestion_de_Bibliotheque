@@ -3,7 +3,8 @@
 <form method="post" action="/espace/{{op}}/{{key}}"><button>{{label}}</button></form>
 {% endmacro %}
 {% macro book(b) %}
-<div style="border-top:1px solid var(--bd);padding:16px 0">
+<div class="reader-book">
+{% if b.has_cover %}<img loading="lazy" src="{{url_for('cover', isbn=b.isbn)}}" alt="">{% endif %}
 <b>{{b.titre}}</b><p>{{b.auteurs}} · {{b.theme}}</p>
 <div class="row">
 {% if b.isbn in reserved %}<span class="tag g">Réservation active</span>

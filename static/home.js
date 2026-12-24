@@ -24,10 +24,13 @@ if (menu) {
 
 const volume = document.querySelector('.volume');
 if (volume) {
+  const isLoginBook = volume.closest('.welcome') !== null;
+  const turnInterval = isLoginBook ? 5000 : 2500;
+  const turnDuration = isLoginBook ? 850 : 340;
   const spreads = [...volume.querySelectorAll('.spread')];
   const controls = document.querySelector('.turns');
   const [prev, next] = controls.querySelectorAll('button');
-  const reduced = window.rochdMotion;
+  const reduced = window.strixMotion;
   let current = 0;
   let timer;
   const output = controls.querySelector('output');
@@ -35,7 +38,7 @@ if (volume) {
     clearInterval(timer);
     output.setAttribute('aria-live', reduced.matches ? 'polite' : 'off');
     if (!reduced.matches && !document.hidden && !volume.contains(document.activeElement)) {
-      timer = setInterval(() => turn(1), 2500);
+      timer = setInterval(() => turn(1), turnInterval);
     }
   }
   document.addEventListener('visibilitychange', schedule);
@@ -69,7 +72,7 @@ if (volume) {
     }
     volume.append(flap);
     const motion = flap.animate([{transform:'rotateY(0deg)'},{transform:'rotateY(-180deg)'}],
-      {duration:340, easing:'ease-in-out', direction:direction > 0 ? 'normal' : 'reverse'});
+      {duration:turnDuration, easing:'ease-in-out', direction:direction > 0 ? 'normal' : 'reverse'});
     motion.onfinish = () => flap.remove();
   }
   controls.hidden = spreads.length < 2;

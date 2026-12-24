@@ -1,9 +1,12 @@
 """Bibliothèque universitaire - application Flask + SQLite.
-Lancer :  pip install flask   puis   python app.py   ->  http://127.0.0.1:5000
+Lancer :  pip install -r requirements.txt   puis   python app.py   ->  http://127.0.0.1:5000
 La base 'bibliotheque.db' est créée automatiquement depuis schema.sql."""
 import os, sqlite3
+from io import BytesIO
+from pathlib import Path
 from datetime import date, timedelta
-from flask import Flask, g, request, redirect, url_for, flash, render_template
+from flask import Flask, g, request, redirect, url_for, flash, render_template, abort, Response
+from PIL import Image, ImageOps
 from jinja2 import DictLoader, ChoiceLoader
 from flask import session
 from werkzeug.security import generate_password_hash, check_password_hash
@@ -12,9 +15,12 @@ import secrets
 BASE = os.path.dirname(os.path.abspath(__file__))
 DB = os.path.join(BASE, "bibliotheque.db")
 app = Flask(__name__)
-app.secret_key = os.getenv("ROCHD_SECRET") or secrets.token_hex(32)
+app.secret_key = os.getenv("STRIX_SECRET") or os.getenv("ROCHD_SECRET") or secrets.token_hex(32)
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
-STAFF_PASSWORD = os.getenv("ROCHD_ADMIN_PASSWORD") or secrets.token_urlsafe(12)
+COVER_LIMIT = 5 * 1024 * 1024
+app.config["MAX_CONTENT_LENGTH"] = COVER_LIMIT + 256 * 1024  # Enveloppe multipart
+CONFIGURED_PASSWORD = os.getenv("STRIX_ADMIN_PASSWORD") or os.getenv("ROCHD_ADMIN_PASSWORD")
+STAFF_PASSWORD = CONFIGURED_PASSWORD or secrets.token_urlsafe(12)
 
 def db():
     if "db" not in g:
@@ -41,6 +47,15 @@ def init_db():
             isbn TEXT REFERENCES ouvrage ON DELETE CASCADE ON UPDATE CASCADE, PRIMARY KEY(id_adherent,isbn));
         CREATE TABLE IF NOT EXISTS prolongation(id_emprunt INTEGER PRIMARY KEY REFERENCES emprunt ON DELETE CASCADE);
         """)
+        # Une seule importation permet ensuite de retirer une couverture, même après redémarrage.
+        if conn.execute("PRAGMA user_version").fetchone()[0] == 0:
+            conn.execute("BEGIN IMMEDIATE")
+            if not any(col[1] == "couverture" for col in conn.execute("PRAGMA table_info(ouvrage)")):
+                conn.execute("ALTER TABLE ouvrage ADD COLUMN couverture BLOB")
+            for image in (Path(BASE) / "covers").glob("*.jpg"):
+                conn.execute("UPDATE ouvrage SET couverture=? WHERE isbn=? AND couverture IS NULL",
+                             (image.read_bytes(), image.stem))
+            conn.execute("PRAGMA user_version = 1")
 
 def q(sql, *a): return db().execute(sql, a).fetchall()
 def q1(sql, *a): return db().execute(sql, a).fetchone()
@@ -66,7 +81,7 @@ def access():
         return
     uid = session.get('member')
     if uid and q1('SELECT 1 FROM compte WHERE id_adherent=? AND version=?', uid, session.get('version')):
-        if request.endpoint not in ('portal', 'action'):
+        if request.endpoint not in ('portal', 'action', 'cover'):
             return redirect('/espace')
         return
     return redirect('/connexion')
@@ -114,16 +129,17 @@ def portal():
     member = q1('SELECT * FROM adherent JOIN categorie_adherent USING(id_categorie) WHERE id_adherent=?',uid)
     loans = q("""SELECT v.*, p.id_emprunt IS NOT NULL extended FROM v_emprunts_en_cours v
                  LEFT JOIN prolongation p USING(id_emprunt) WHERE id_adherent=? ORDER BY date_retour_prevue""",uid)
-    holds = q("""SELECT * FROM reservation JOIN ouvrage USING(isbn) WHERE id_adherent=?
+    holds = q("""SELECT reservation.*, titre FROM reservation JOIN ouvrage USING(isbn) WHERE id_adherent=?
                  AND statut IN ('EN_ATTENTE','DISPONIBLE') ORDER BY date_reservation""",uid)
-    books = q("""SELECT v.*, f.isbn IS NOT NULL liked,
+    books = q("""SELECT v.*, o.couverture IS NOT NULL AS has_cover, f.isbn IS NOT NULL liked,
         nb_disponibles-(SELECT count(*) FROM reservation r WHERE r.isbn=v.isbn AND statut='DISPONIBLE') free,
         EXISTS(SELECT 1 FROM emprunt JOIN exemplaire USING(id_exemplaire) JOIN ouvrage USING(isbn)
                JOIN theme USING(id_theme) WHERE id_adherent=? AND libelle=v.theme) familiar,
         EXISTS(SELECT 1 FROM emprunt JOIN exemplaire USING(id_exemplaire)
                WHERE id_adherent=? AND isbn=v.isbn) borrowed
-        FROM v_catalogue_disponibilite v LEFT JOIN favori f ON f.isbn=v.isbn AND f.id_adherent=?
-        ORDER BY familiar DESC, free DESC, titre""",uid,uid,uid)
+        FROM v_catalogue_disponibilite v JOIN ouvrage o USING(isbn)
+        LEFT JOIN favori f ON f.isbn=v.isbn AND f.id_adherent=?
+        ORDER BY familiar DESC, free DESC, v.titre""",uid,uid,uid)
     returned = q1('SELECT count(*) FROM emprunt WHERE id_adherent=? AND date_retour_effective IS NOT NULL',uid)[0]
     return render_template('portal.html', returned=returned, a=member, loans=loans, holds=holds,
         reserved=[r['isbn'] for r in holds], search=search,
@@ -182,7 +198,7 @@ def analytics():
             USING(id_exemplaire) JOIN ecrire USING(isbn) JOIN auteur USING(id_auteur)
             GROUP BY id_auteur ORDER BY n DESC,1 LIMIT 5"""))],
         demand=q('SELECT * FROM v_catalogue_disponibilite WHERE nb_en_attente>0 ORDER BY nb_en_attente DESC'),
-        unused=q("""SELECT * FROM ouvrage o WHERE NOT EXISTS(SELECT 1 FROM exemplaire JOIN emprunt
+        unused=q("""SELECT o.isbn, o.titre FROM ouvrage o WHERE NOT EXISTS(SELECT 1 FROM exemplaire JOIN emprunt
             USING(id_exemplaire) WHERE isbn=o.isbn) ORDER BY titre"""))
 
 @app.route("/")
@@ -196,7 +212,9 @@ def index():
         "bloques": q1("SELECT COUNT(*) n FROM adherent WHERE date_fin_blocage >= date('now')")["n"],
     }
     return render_template("index.html", s=stats, **analytics(),
-        top=q("SELECT * FROM v_top_ouvrages LIMIT 5"),
+        top=q("""SELECT v.*, o.couverture IS NOT NULL AS has_cover
+                 FROM v_top_ouvrages v JOIN ouvrage o USING(isbn)
+                 ORDER BY v.nb_emprunts DESC, v.titre LIMIT 5"""),
         retards=q("SELECT * FROM v_emprunts_en_cours WHERE jours_retard>0 ORDER BY jours_retard DESC"),
         par_cat=q("""SELECT c.libelle, COUNT(e.id_emprunt) n FROM categorie_adherent c
                      LEFT JOIN adherent a USING(id_categorie) LEFT JOIN emprunt e USING(id_adherent)
@@ -206,15 +224,47 @@ def index():
                        GROUP BY t.id_theme ORDER BY n DESC"""))
 
 # ------------------------------ Catalogue (ouvrages) ------------------------------
+@app.get("/ouvrages/<isbn>/couverture")
+def cover(isbn):
+    row = q1("SELECT couverture FROM ouvrage WHERE isbn=?", isbn)
+    if not row or not row["couverture"]:
+        abort(404)
+    return Response(row["couverture"], mimetype="image/jpeg")
+
+def read_cover(upload):
+    data = upload.read(COVER_LIMIT + 1)
+    if len(data) > COVER_LIMIT:
+        raise ValueError("La couverture dépasse 5 Mo.")
+    try:
+        with Image.open(BytesIO(data), formats=("JPEG", "PNG", "WEBP")) as image:
+            if image.width * image.height > 20_000_000:
+                raise ValueError("La couverture dépasse 20 mégapixels.")
+            image = ImageOps.exif_transpose(image)
+            image.thumbnail((800, 1200))
+            rgba = image.convert("RGBA")
+            result = Image.new("RGB", image.size, "white")
+            result.paste(rgba, mask=rgba.getchannel("A"))
+            output = BytesIO()
+            result.save(output, "JPEG", quality=90)
+            return output.getvalue()
+    except (OSError, SyntaxError, Image.DecompressionBombError) as error:
+        raise ValueError("Couverture illisible. Choisissez une image JPEG, PNG ou WebP.") from error
+
+@app.errorhandler(413)
+def too_large(error):
+    flash("Envoi trop volumineux. La couverture est limitée à 5 Mo.", "err")
+    return back("ouvrages")
+
 @app.route("/ouvrages")
 def ouvrages():
     t, a, th, dispo = (request.args.get(k, "").strip() for k in ("titre", "auteur", "theme", "dispo"))
-    sql, p = "SELECT * FROM v_catalogue_disponibilite WHERE 1=1", []
-    if t: sql += " AND titre LIKE ?"; p.append(f"%{t}%")
+    sql, p = """SELECT v.*, o.couverture IS NOT NULL AS has_cover
+                FROM v_catalogue_disponibilite v JOIN ouvrage o USING(isbn) WHERE 1=1""", []
+    if t: sql += " AND v.titre LIKE ?"; p.append(f"%{t}%")
     if a: sql += " AND auteurs LIKE ?"; p.append(f"%{a}%")
     if th: sql += " AND theme = ?"; p.append(th)
     if dispo: sql += " AND nb_disponibles > 0"
-    return render_template("ouvrages.html", rows=db().execute(sql + " ORDER BY titre", p).fetchall(),
+    return render_template("ouvrages.html", rows=db().execute(sql + " ORDER BY v.titre", p).fetchall(),
                            themes=q("SELECT * FROM theme ORDER BY libelle"), auteurs=q("SELECT * FROM auteur ORDER BY nom"),
                            f=request.args)
 
@@ -222,6 +272,12 @@ def save_ouvrage(isbn=None):
     f = request.form
     new = isbn is None
     isbn = f["isbn"].strip() if new else isbn
+    try:
+        upload = request.files.get("couverture")
+        image = read_cover(upload) if upload else None
+    except ValueError as error:
+        flash(str(error), "err")
+        return redirect(url_for("ouvrages") if new else url_for("ouvrage", isbn=isbn))
     try:
         d = db()
         if new:
@@ -231,6 +287,8 @@ def save_ouvrage(isbn=None):
             d.execute("UPDATE ouvrage SET titre=?,annee_edition=?,editeur=?,id_theme=? WHERE isbn=?",
                       (f["titre"], f["annee"] or None, f["editeur"], f["id_theme"], isbn))
             d.execute("DELETE FROM ecrire WHERE isbn=?", (isbn,))
+        if image is not None or f.get("retirer_couverture"):
+            d.execute("UPDATE ouvrage SET couverture=? WHERE isbn=?", (image, isbn))
         for au in f.getlist("auteurs"):
             d.execute("INSERT INTO ecrire(isbn,id_auteur) VALUES (?,?)", (isbn, au))
         d.commit(); flash("Ouvrage enregistré.", "ok")
@@ -243,7 +301,8 @@ def ouvrage_new(): return save_ouvrage()
 
 @app.get("/ouvrages/<isbn>")
 def ouvrage(isbn):
-    o = q1("SELECT * FROM ouvrage WHERE isbn=?", isbn)
+    o = q1("""SELECT isbn, titre, annee_edition, editeur, id_theme, couverture IS NOT NULL AS has_cover
+              FROM ouvrage WHERE isbn=?""", isbn)
     if not o: flash("Ouvrage introuvable.", "err"); return redirect(url_for("ouvrages"))
     return render_template("ouvrage.html", o=o, themes=q("SELECT * FROM theme ORDER BY libelle"),
         auteurs=q("SELECT * FROM auteur ORDER BY nom"),
@@ -379,39 +438,39 @@ def reservation_annuler(i):
 # ------------------------------ Gabarits ------------------------------
 T = {}
 T["base.html"] = """<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Bibliothèque</title><style>
- :root{--bg:#f7f4eb;--fg:#193935;--card:#fffdf7;--mut:#596d66;--ac:#126453;--bd:#deddd0;--ok:#166534;--okb:#dcfce7;--er:#993c28;--erb:#ffe7db}
+<title>Strix · Bibliothèque</title><link rel="icon" href="/static/strix.svg"><style>
+ :root{color-scheme:dark;--primary:#235dd9;--bg:#060910;--fg:#edf4ff;--card:#101827;--mut:#a8bbd4;--ac:#76bcff;--bd:#293951;--ok:#a5deff;--okb:#153760;--er:#ffabb6;--erb:#411f30}
 *{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui,sans-serif;background:var(--bg);color:var(--fg)}
-nav{background:var(--card);border-bottom:1px solid var(--bd);padding:10px 20px;display:flex;gap:18px;flex-wrap:wrap;align-items:center}
+nav{background:#080d17;border-bottom:1px solid var(--bd);padding:10px 20px;display:flex;gap:18px;flex-wrap:wrap;align-items:center}
 nav b{margin-right:10px}a{color:var(--ac);text-decoration:none}main{max-width:1100px;margin:20px auto;padding:0 16px}
 .card{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:16px;margin-bottom:18px;overflow-x:auto}
 table{border-collapse:collapse;width:100%}th,td{padding:7px 9px;border-bottom:1px solid var(--bd);text-align:left;vertical-align:middle}th{color:var(--mut);font-weight:600;font-size:13px}
 input,select,button{font:inherit;padding:6px 9px;border:1px solid var(--bd);border-radius:6px;background:var(--bg);color:var(--fg)}
-button{background:var(--ac);color:#fff;border:0;cursor:pointer}button.s{background:transparent;color:var(--er);border:1px solid var(--er)}
+button{background:var(--primary);color:#fff;border:0;cursor:pointer}button.s{background:transparent;color:var(--er);border:1px solid var(--er)}
 form.inline{display:inline}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:end}.row label{display:flex;flex-direction:column;font-size:12px;color:var(--mut)}
 .msg{padding:9px 14px;border-radius:8px;margin-bottom:10px}.ok{background:var(--okb);color:var(--ok)}.err{background:var(--erb);color:var(--er)}
 
 main{max-width:1210px;margin:30px auto;padding:0 22px}
 nav{padding:14px max(22px,calc(50% - 583px));gap:6px}
 nav a{padding:8px 12px;font-size:14px;font-weight:550;color:var(--fg)}
-nav a:hover,nav [aria-current]{background:#e4eee5;border-radius:8px}
-nav .brand{margin-right:auto;font:bold 26px Georgia;padding-left:0;display:flex;align-items:center;gap:9px}
+nav a:hover,nav [aria-current]{background:#153760;border-radius:8px}
+nav .brand{margin-right:auto;padding-left:0;display:flex;align-items:center;gap:9px}
 h1,h2{font-family:Georgia,serif;margin:0 0 18px}h1{font-size:36px}h2{font-size:22px}
 .card{padding:22px;border-radius:15px;box-shadow:0 3px 9px #30250005}
 .g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
-td{padding:12px 8px}tr:hover{background:#eaf0e7}td a:hover{text-decoration:underline}
-input,select{background:white;max-width:100%;font-size:14px}
+td{padding:12px 8px}tbody tr:hover{background:#192942}td a:hover{text-decoration:underline}
+input,select{background:var(--bg);max-width:100%;font-size:14px}
 label{max-width:100%}button{padding:8px 16px;font-size:14px;font-weight:600}
 button:hover{filter:brightness(1.2)}
-:focus-visible{outline:3px solid #df932e;outline-offset:2px}
+:focus-visible{outline:3px solid #76bcff;outline-offset:2px}
 .tag{display:inline-block;border-radius:20px;padding:3px 10px;font-size:13px;background:var(--erb);color:var(--er)}
 .tag.g{background:var(--okb);color:var(--ok)}
-.hero{background:linear-gradient(115deg,#103b36,#205951);border-radius:20px;color:#fff8df;position:relative;overflow:hidden;padding:40px}
-.hero small{letter-spacing:2.5px;color:#efca84;font-weight:bold;font-size:11px}
+.hero{border:1px solid #294779;background:linear-gradient(115deg,#101827,#153760);border-radius:20px;color:#edf4ff;position:relative;overflow:hidden;padding:40px}
+.hero small{letter-spacing:2.5px;color:#76bcff;font-weight:bold;font-size:11px}
 .hero h1{font-size:clamp(32px,4vw,52px);margin:9px 0 23px;font-weight:normal}
-.hero form{display:flex;padding:5px;background:white;border-radius:10px;max-width:490px}
+.hero form{display:flex;padding:5px;background:var(--bg);border-radius:10px;max-width:490px}
 .hero input{flex:1;min-width:0;border:0}
-.hero button{background:#efc47b;color:#183831}
+.hero button{background:#a5deff;color:#08132c}
 .hero svg{position:absolute;right:1%;height:100%;width:44%;top:0;pointer-events:none}
 .kpi{display:grid;grid-template-columns:repeat(6,1fr);gap:10px;margin:20px 0}
 .kpi a{background:var(--card);border:1px solid var(--bd);border-radius:13px;padding:16px;color:inherit;font-size:13px}
@@ -422,22 +481,22 @@ button:hover{filter:brightness(1.2)}
 .heading h2{margin:0}
 .shelf{display:grid;grid-template-columns:repeat(auto-fill,minmax(178px,1fr));gap:22px;padding:6px 3px}
 .book{color:inherit;font-size:13px;min-width:0}
-.cover{display:flex;flex-direction:column;align-items:center;text-align:center;justify-content:space-between;gap:12px;background:linear-gradient(90deg,#0003,transparent 4%,#fff2 5%,#0002 6%,transparent 9%),#21625e;color:#fff5da;min-height:214px;height:calc(100% - 54px);border-radius:4px 10px 9px 4px;padding:20px 13px 16px 22px;box-shadow:0 3px #e4dac6,0 5px #635944,0 9px 12px #39290920;margin-bottom:15px;transition:transform .2s}
+.cover{display:flex;flex-direction:column;align-items:center;text-align:center;justify-content:space-between;gap:12px;background:linear-gradient(90deg,#0003,transparent 4%,#fff2 5%,#0002 6%,transparent 9%),#214ea2;color:#fff5da;min-height:214px;height:calc(100% - 54px);border-radius:4px 10px 9px 4px;padding:20px 13px 16px 22px;box-shadow:0 3px #e4dac6,0 5px #635944,0 9px 12px #39290920;margin-bottom:15px;transition:transform .2s}
 .cover.c1{background-color:#ad5338}
 .cover.c2{background-color:#354863}
 .cover.c3{background-color:#79602d}
 .cover.c4{background-color:#614059}
 .cover strong{font: bold 19px/1.16 Georgia;overflow-wrap:anywhere}
-.cover small{letter-spacing:2px;text-transform:uppercase;border-bottom:1px solid #efc47b;padding-bottom:6px}
+.cover small{letter-spacing:2px;text-transform:uppercase;border-bottom:1px solid #a5deff;padding-bottom:6px}
 .cover i{font:46px Georgia;color:#ffda91}
 .book:hover .cover,.book:focus-visible .cover{transform:translateY(-5px)}
 .book span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @media(max-width:960px){.kpi{grid-template-columns:repeat(3,1fr)}.hero form{max-width:55%}nav .brand{width:100%}}
 @media(max-width:740px){.g2{display:block}.hero svg{position:static;width:100%;height:148px;display:block}.hero{padding:20px}.hero form{max-width:none}.kpi{grid-template-columns:repeat(2,1fr)}main{padding:0 12px;margin:14px auto}.card{padding:14px}.shelf{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.cover{padding:14px 7px 14px 13px}.cover strong{font-size:16px}.cover small{letter-spacing:0;overflow-wrap:anywhere}nav{padding:8px}nav a{padding:6px;font-size:13px}}
 </style><script src="/static/atmosphere.js"></script>{% if request.endpoint in ['login','index'] %}<link rel="stylesheet" href="/static/home.css"><script defer src="/static/home.js"></script>{% endif %}
-<link rel="stylesheet" href="/static/motion.css"><script defer src="/static/motion.js"></script><link rel="stylesheet" href="/static/atmosphere.css"></head><body class="{{ 'arrival' if session.pop('welcome', False) else '' }}">
+<link rel="stylesheet" href="/static/motion.css"><script defer src="/static/motion.js"></script><link rel="stylesheet" href="/static/atmosphere.css"><link rel="stylesheet" href="/static/covers.css"></head><body class="{{ 'arrival' if session.pop('welcome', False) else '' }}">
 <div class="skybooks" aria-hidden="true">{% for i in range(4) %}<i></i>{% endfor %}</div>
-<nav><a class="brand" href="/"><svg width="36" height="36" viewBox="0 0 36 36" fill="#176452"><path pathLength="1" d="M2 8Q10 6 17 12V31Q10 25 2 27M34 8Q26 6 19 12V31Q26 25 34 27"/><circle cx="18" cy="5" r="3" fill="#c98932"/></svg>Rochd</a>{% include 'owl.html' %}
+<nav><a class="brand" href="/"><img src="/static/strix.svg" width="42" height="42" alt="">{% include 'wordmark.html' %}</a>{% include 'owl.html' %}
 {% if session.staff %}{% for path,label in [('/','Tableau de bord'),('/ouvrages','Catalogue'),('/adherents','Adhérents'),('/emprunts','Prêts & retours'),('/reservations','Réservations')] %}
 <a href="{{path}}" {% if request.path==path or request.path.startswith(path+'/') %}aria-current="page"{% endif %}>{{label}}</a>
 {% endfor %}{% endif %}
@@ -463,7 +522,12 @@ T["index.html"] = """{% extends 'base.html' %}{% block c %}<section class="hero"
 
 T["shelf.html"] = """<div class="shelf">{% for r in rows %}
 <a class="book" href="/ouvrages/{{r.isbn}}">
-{% set design=r.isbn[-3:]|int % 5 %}<div class="edition"><div class="cover c{{design}}"><small>{{r.theme|default('Rochd')}}</small><strong>{{r.titre}}</strong><i aria-hidden="true">{{['⚛','✧','⚖','∞','Σ'][design]}}</i></div></div>
+{% if r.has_cover %}
+<div class="edition"><div class="cover with-image"><img loading="lazy" src="{{url_for('cover', isbn=r.isbn)}}" alt=""></div></div>
+<b class="book-title">{{r.titre}}</b>
+{% else %}
+{% set design=r.isbn[-3:]|int % 5 %}<div class="edition"><div class="cover c{{design}}"><small>{{r.theme|default('Strix')}}</small><strong>{{r.titre}}</strong><i aria-hidden="true">{{['⚛','✧','⚖','∞','Σ'][design]}}</i></div></div>
+{% endif %}
 {% if r.nb_emprunts is defined %}{{r.nb_emprunts}} prêt{{'s' if r.nb_emprunts!=1}}
 {% else %}<span title="{{r.auteurs}}">{{r.auteurs}}</span>{{r.nb_disponibles}} / {{r.nb_exemplaires}} disponibles{% endif %}
 </a>{% else %}Aucun ouvrage.{% endfor %}</div>"""
@@ -476,25 +540,27 @@ T["ouvrages.html"] = """{% extends 'base.html' %}{% block c %}<h1>Catalogue</h1>
 {% set liste=f.vue=='liste' %}
 <a href="{{url_for('ouvrages',titre=f.titre,auteur=f.auteur,theme=f.theme,dispo=f.dispo,vue='rayon' if liste else 'liste')}}">{{'Vue étagère' if liste else 'Vue liste'}} ⇄</a></div>
 {% if not liste %}{% include 'shelf.html' %}{% else %}<table><tr><th>ISBN</th><th>Titre</th><th>Auteurs</th><th>Thème</th><th>Dispo</th><th>Attente</th></tr>
-{% for r in rows %}<tr><td>{{r.isbn}}</td><td><a href="/ouvrages/{{r.isbn}}">{{r.titre}}</a></td><td>{{r.auteurs}}</td><td>{{r.theme}}</td>
+{% for r in rows %}<tr><td>{{r.isbn}}</td><td><a href="/ouvrages/{{r.isbn}}">{% if r.has_cover %}<img class="cover-thumb" loading="lazy" src="{{url_for('cover',isbn=r.isbn)}}" alt="">{% endif %}{{r.titre}}</a></td><td>{{r.auteurs}}</td><td>{{r.theme}}</td>
 <td><span class="tag {{'g' if r.nb_disponibles}}">{{r.nb_disponibles}}/{{r.nb_exemplaires}}</span></td><td>{{r.nb_en_attente}}</td></tr>
 {% else %}<tr><td colspan="6">Aucun résultat.</td></tr>{% endfor %}</table>{% endif %}</div>
-<div class="g2"><div class="card"><h2>Nouvel ouvrage</h2><form method="post" action="/ouvrages/new" class="row">
+<div class="g2"><div class="card"><h2>Nouvel ouvrage</h2><form method="post" action="/ouvrages/new" enctype="multipart/form-data" class="row">
 <label>ISBN (13 chiffres)<input name="isbn" required maxlength="13"></label><label>Titre<input name="titre" required></label>
 <label>Année<input name="annee" type="number" style="width:90px"></label><label>Éditeur<input name="editeur"></label>
 <label>Thème<select name="id_theme">{% for t in themes %}<option value="{{t.id_theme}}">{{t.libelle}}</option>{% endfor %}</select></label>
 <label>Auteurs (Ctrl+clic)<select name="auteurs" multiple size="4">{% for a in auteurs %}<option value="{{a.id_auteur}}">{{a.prenom}} {{a.nom}}</option>{% endfor %}</select></label>
+{% include 'cover_field.html' %}
 <button>Ajouter</button></form></div>
 <div class="card"><h2>Auteurs &amp; thèmes</h2><form method="post" action="/auteurs/new" class="row"><label>Nom<input name="nom" required></label>
 <label>Prénom<input name="prenom" required></label><button>Ajouter l'auteur</button></form><br>
 <form method="post" action="/themes/new" class="row"><label>Thème<input name="libelle" required></label><button>Ajouter le thème</button></form></div></div>{% endblock %}"""
 
 T["ouvrage.html"] = """{% extends 'base.html' %}{% block c %}<h1>{{o.titre}}</h1>
-<div class="card"><h2>Modifier la fiche</h2><form method="post" action="/ouvrages/{{o.isbn}}/edit" class="row">
+<div class="card"><h2>Modifier la fiche</h2><form method="post" action="/ouvrages/{{o.isbn}}/edit" enctype="multipart/form-data" class="row">
 <label>Titre<input name="titre" value="{{o.titre}}" required></label><label>Année<input name="annee" type="number" style="width:90px" value="{{o.annee_edition or ''}}"></label>
 <label>Éditeur<input name="editeur" value="{{o.editeur or ''}}"></label>
 <label>Thème<select name="id_theme">{% for t in themes %}<option value="{{t.id_theme}}" {{'selected' if t.id_theme==o.id_theme}}>{{t.libelle}}</option>{% endfor %}</select></label>
 <label>Auteurs<select name="auteurs" multiple size="4">{% for a in auteurs %}<option value="{{a.id_auteur}}" {{'selected' if a.id_auteur in sel}}>{{a.prenom}} {{a.nom}}</option>{% endfor %}</select></label>
+{% include 'cover_field.html' %}
 <button>Enregistrer</button></form><br><form method="post" action="/ouvrages/{{o.isbn}}/delete" class="inline" onsubmit="return confirm('Supprimer cet ouvrage ?')"><button class="s">Supprimer l'ouvrage</button></form></div>
 <div class="card"><h2>Exemplaires physiques</h2><table><tr><th>Code-barres</th><th>État</th><th>Rayon</th><th>Situation</th><th></th></tr>
 {% for x in exs %}<tr><form method="post" action="/exemplaires/{{x.id_exemplaire}}/edit"><td>{{x.code_barre}}</td>
@@ -557,6 +623,6 @@ app.jinja_loader = ChoiceLoader([DictLoader(T), app.jinja_loader])
 init_db()
 
 if __name__ == "__main__":
-    if not os.getenv("ROCHD_ADMIN_PASSWORD"):
+    if not CONFIGURED_PASSWORD:
         print("Accès local admin • mot de passe temporaire", STAFF_PASSWORD)
     app.run()

@@ -1,9 +1,9 @@
 <div class="reader">
 <div class="volume" aria-hidden="true">
-<div class="jacket"><b>✦</b><em>Rochd</em><b>❧</b></div>
+<div class="jacket"><b>✦</b>{% include 'wordmark.html' %}<b>❧</b></div>
 {% for name,line,sky,ink,accent in [
-('Découvrir','Chaque livre ouvre une porte.','#eab16e','#184e48','#cc633f'),
-('Explorer','Une idée en appelle une autre.','#365970','#112f3d','#659895'),
+('Découvrir','Chaque livre ouvre une porte.','#eab16e','#183877','#cc633f'),
+('Explorer','Une idée en appelle une autre.','#365970','#112f3d','#658ddf'),
 ('Imaginer','La suite vous appartient.','#eca480','#543447','#b94e42')] %}
 <div class="spread" {{'hidden' if not loop.first}}>
 <div class="leaf verso">

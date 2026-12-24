@@ -1,6 +1,6 @@
 (() => {
   const root = document.documentElement;
-  const motion = window.rochdMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  const motion = window.strixMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const sync = () => root.classList.toggle('quiet', motion.matches);
   sync();
   motion.addEventListener('change', sync);
@@ -11,7 +11,7 @@
   daylight();
   setInterval(daylight, 60000);
   document.addEventListener('DOMContentLoaded', () => {
-    const owl = document.querySelector('#rochdi');
+    const owl = document.querySelector('#strix-owl');
     let last = Date.now();
     function wake() {
       last = Date.now();

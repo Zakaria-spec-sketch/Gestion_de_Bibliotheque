@@ -11,7 +11,7 @@
 {% for label,n in rows %}
 <div style="display:grid;grid-template-columns:42% 1fr 3ch;align-items:center;gap:10px;margin:10px 0">
 <span>{{['Dimanche','Lundi','Mardi','Mercredi','Jeudi','Vendredi','Samedi'][label|int] if title=='Prêts par jour' else label}}</span>
-<div style="background:#e8eee9;border-radius:8px"><div class="bar" style="height:10px;border-radius:8px;background:{{'#bd7729' if n==peak else '#247563'}};width:{{100*n/peak}}%"></div></div><b>{{n}}</b></div>
+<div style="background:#293951;border-radius:8px"><div class="bar" style="height:10px;border-radius:8px;background:{{'#a696ff' if n==peak else '#459cff'}};width:{{100*n/peak}}%"></div></div><b>{{n}}</b></div>
 {% else %}Aucun prêt.{% endfor %}</div>
 {% endfor %}
 </div></section>

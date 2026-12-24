@@ -35,7 +35,6 @@
 .edition{height:calc(100% - 54px);min-height:214px;position:relative;perspective:850px;margin-bottom:15px}
 .edition .cover{height:100%;margin:0;transform-origin:3% 50%}
 .edition:before{content:"";position:absolute;inset:2px 1px 0 3px;border:1px solid #cbbb94;border-radius:4px 9px 8px 4px;background:repeating-linear-gradient(90deg,#fff6df 0 2px,#e3d5b7 2px 3px);box-shadow:0 4px #524735}
-@keyframes ink{from{stroke-dashoffset:1;fill-opacity:0}65%{fill-opacity:.1}to{stroke-dashoffset:0;fill-opacity:1}}
 @keyframes seal{0%{scale:.3;opacity:0}70%{scale:1.25}100%{scale:1;opacity:1}}
 @keyframes unfurl{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0)}}
 @keyframes glide{from{opacity:0;translate:0 14px}}
@@ -50,10 +49,9 @@
 @property --sweep{syntax:"<percentage>";inherits:false;initial-value:100%}
 @keyframes sweep{from{--sweep:0%}to{--sweep:100%}}
 @media(prefers-reduced-motion:no-preference){
-  nav .brand path{stroke:#176452;stroke-width:1;stroke-dasharray:1;animation:ink 1.05s ease-out}
-  nav .brand circle,.msg.ok:before{transform-origin:center;transform-box:fill-box;animation:seal .46s .35s backwards}
+  nav .brand img:first-child,.msg.ok:before{transform-origin:center;transform-box:fill-box;animation:seal .46s .35s backwards}
   nav a:not(.brand){position:relative}
-  nav a:not(.brand):after{content:"";position:absolute;inset:auto 10px 2px;height:2px;background:#be8839;scale:0 1;transition:scale .24s}
+  nav a:not(.brand):after{content:"";position:absolute;inset:auto 10px 2px;height:2px;background:#76bcff;scale:0 1;transition:scale .24s}
   nav a:is(:hover,:focus-visible,[aria-current]):after{scale:1}
   .hero h1{animation:unfurl .62s ease-out}
   .signin>*{animation:glide .4s backwards}
@@ -78,8 +76,8 @@
   .edition .cover:before{content:"";position:absolute;top:0;right:6%;width:12px;height:25px;background:#f4c574;clip-path:polygon(0 0,100% 0,100% 100%,50% 77%,0 100%);transform-origin:top;scale:1 0}
   .book:is(:hover,:focus-visible) .cover:before{animation:bookmark .4s forwards}
   .entering{animation:glide .42s var(--wait,0ms) backwards}
-  .rate.entering span{animation:sweep .95s ease-out both;background:conic-gradient(#247563 min(var(--amount),var(--sweep,100%)),#d6e3db 0)}
-  .rate:last-child.entering span{background:conic-gradient(#be6439 min(var(--amount),var(--sweep,100%)),#ebdecd 0)}
+  .rate.entering span{animation:sweep .95s ease-out both;background:conic-gradient(#459cff min(var(--amount),var(--sweep,100%)),#293951 0)}
+  .rate:last-child.entering span{background:conic-gradient(#ff957c min(var(--amount),var(--sweep,100%)),#293951 0)}
   details[open]>p{animation:glide .24s}
   tr{transition:background-color .2s}
 }

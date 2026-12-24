@@ -46,7 +46,8 @@ CREATE TABLE ouvrage (
     annee_edition INTEGER CHECK (annee_edition BETWEEN 1450 AND 2100),
     editeur       TEXT,
     id_theme      INTEGER NOT NULL
-        REFERENCES theme(id_theme) ON UPDATE CASCADE ON DELETE RESTRICT
+        REFERENCES theme(id_theme) ON UPDATE CASCADE ON DELETE RESTRICT,
+    couverture    BLOB
 );
 
 CREATE TABLE ecrire (                              -- association N,N Ouvrage-Auteur
@@ -309,3 +310,179 @@ INSERT INTO reservation (date_reservation, id_adherent, isbn) VALUES
  ('2026-11-29',2,'9782070000056'),
  ('2026-11-30',4,'9782070000056'),
  ('2026-11-30',1,'9782070000063');
+
+-- Deuxième série de démonstration. Les dates de cette série sont relatives
+-- au chargement initial pour alimenter le tableau de bord sur les six derniers mois.
+WITH inscriptions(carte, nom, prenom, email, anciennete, categorie) AS (VALUES
+ ('ETU-0006','Amrani','Lina','lina.amrani',184,1),
+ ('ETU-0007','Berrada','Yassine','yassine.berrada',182,1),
+ ('ETU-0008','El Mansouri','Inès','ines.elmansouri',181,1),
+ ('ETU-0009','Ouazzani','Adam','adam.ouazzani',177,1),
+ ('ETU-0010','Idrissi','Salma','salma.idrissi',168,1),
+ ('ETU-0011','Saïdi','Hamza','hamza.saidi',161,1),
+ ('ETU-0012','Boukili','Aya','aya.boukili',159,1),
+ ('ETU-0013','Rami','Ilyas','ilyas.rami',155,1),
+ ('ETU-0014','El Fadili','Meryem','meryem.elfadili',149,1),
+ ('ETU-0015','Haddad','Anas','anas.haddad',146,1),
+ ('ETU-0016','Kadiri','Nour','nour.kadiri',140,1),
+ ('ETU-0017','Chakir','Ismaïl','ismail.chakir',135,1),
+ ('ETU-0018','Belkadi','Kenza','kenza.belkadi',131,1),
+ ('ETU-0019','El Amrani','Zakaria','zakaria.elamrani',128,1),
+ ('ENS-0003','Tahiri','Asmae','asmae.tahiri',245,2),
+ ('ENS-0004','Mouline','Driss','driss.mouline',234,2),
+ ('ENS-0005','Azizi','Leïla','leila.azizi',218,2),
+ ('ENS-0006','Bennis','Nabil','nabil.bennis',206,2),
+ ('ADM-0002','Chafai','Soukaina','soukaina.chafai',190,3),
+ ('ADM-0003','Bousfiha','Adil','adil.bousfiha',185,3)
+)
+INSERT INTO adherent (numero_carte, nom, prenom, email, date_inscription, date_fin_validite, id_categorie)
+SELECT carte, nom, prenom, email || '@example.invalid',
+       date('now', '-' || anciennete || ' days'), date('now', '+1 year'), categorie
+FROM inscriptions;
+
+INSERT INTO auteur(nom, prenom) VALUES
+ ('Zola','Émile'), ('Verne','Jules'), ('Dumas','Alexandre'),
+ ('El Khatib','Sofia'), ('Aït Ali','Othmane'), ('Bensaïd','Nora');
+
+-- ISBN de démonstration et couvertures originales Strix.
+INSERT INTO ouvrage(isbn, titre, annee_edition, editeur, id_theme) VALUES
+ ('9782990000093','Germinal',1885,'Strix Classiques',2),
+ ('9782990000109','Notre-Dame de Paris',1831,'Strix Classiques',2),
+ ('9782990000116','Vingt mille lieues sous les mers',1870,'Strix Classiques',2),
+ ('9782990000123','Le Comte de Monte-Cristo',1846,'Strix Classiques',2),
+ ('9782990000130','Le Tour du monde en quatre-vingts jours',1873,'Strix Classiques',2),
+ ('9782990000147','Python par la pratique',2024,'Éditions Universitaires',1),
+ ('9782990000154','Réseaux informatiques',2023,'Éditions Universitaires',1),
+ ('9782990000161','Algèbre linéaire',2022,'Éditions Universitaires',3),
+ ('9782990000178','Astronomie et astrophysique',2025,'Éditions Universitaires',3),
+ ('9782990000185','Microéconomie',2024,'Éditions Universitaires',4);
+
+INSERT INTO ecrire(isbn, id_auteur) VALUES
+ ('9782990000093',9), ('9782990000109',4), ('9782990000116',10),
+ ('9782990000123',11), ('9782990000130',10), ('9782990000147',12),
+ ('9782990000154',13), ('9782990000161',14), ('9782990000178',7), ('9782990000185',8);
+
+WITH rayons(isbn, rayon, numero) AS (VALUES
+ ('9782990000093','LIT-C4',16), ('9782990000109','LIT-C1',18),
+ ('9782990000116','LIT-C5',20), ('9782990000123','LIT-C6',22),
+ ('9782990000130','LIT-C5',24), ('9782990000147','INFO-B2',26),
+ ('9782990000154','INFO-B3',28), ('9782990000161','SCI-D2',30),
+ ('9782990000178','SCI-D3',32), ('9782990000185','ECO-E1',34)
+), copies(delta, etat) AS (VALUES (0,'BON'),(1,'NEUF'))
+INSERT INTO exemplaire(code_barre, etat, rayon, date_acquisition, isbn)
+SELECT printf('EX-%04d', numero + delta), etat, rayon, date('now','-190 days'), isbn
+FROM rayons CROSS JOIN copies ORDER BY numero, delta;
+
+-- Ancienneté du prêt et du retour en jours. NULL désigne un prêt en cours.
+-- Le quota et les durées restent ceux de la catégorie de chaque lecteur.
+WITH prets(carte, copie, depart, retour) AS (VALUES
+ ('ETU-0006',16,150,136), ('ETU-0007',20,147,132),
+ ('ENS-0003',30,145,121), ('ETU-0008',26,140,124),
+ ('ETU-0009',18,134,115), ('ADM-0002',22,130,112),
+ ('ENS-0004',28,123,99),  ('ETU-0010',24,119,104),
+ ('ETU-0011',32,112,95),  ('ETU-0012',34,108,91),
+ ('ETU-0013',27,101,84),  ('ETU-0014',21,95,77),
+ ('ENS-0005',31,89,62),   ('ETU-0015',17,83,68),
+ ('ETU-0016',19,78,65),   ('ADM-0003',23,74,54),
+ ('ETU-0017',25,69,51),   ('ETU-0018',26,64,48),
+ ('ENS-0006',33,61,34),   ('ETU-0019',29,52,37),
+ ('ETU-0006',26,18,NULL), ('ETU-0007',27,15,NULL),
+ ('ENS-0003',20,14,NULL), ('ETU-0008',21,12,NULL),
+ ('ETU-0009',30,12,NULL), ('ETU-0010',31,11,NULL),
+ ('ETU-0011',16,10,NULL), ('ADM-0002',17,9,NULL),
+ ('ENS-0004',28,8,NULL),  ('ETU-0012',22,6,NULL),
+ ('ETU-0013',32,4,NULL),  ('ETU-0014',24,2,NULL)
+)
+INSERT INTO emprunt(date_emprunt, date_retour_prevue, date_retour_effective, id_adherent, id_exemplaire)
+SELECT date('now', -depart || ' days'), date('now', (c.duree_pret_jours - depart) || ' days'),
+       date('now', -retour || ' days'), a.id_adherent, x.id_exemplaire
+FROM prets p JOIN adherent a ON a.numero_carte = p.carte
+JOIN categorie_adherent c USING(id_categorie)
+JOIN exemplaire x ON x.code_barre = printf('EX-%04d', p.copie)
+ORDER BY depart DESC, copie;
+
+WITH demandes(carte, isbn, anciennete) AS (VALUES
+ ('ETU-0015','9782990000147',7), ('ETU-0016','9782990000147',6),
+ ('ETU-0017','9782990000116',5), ('ENS-0005','9782990000161',4),
+ ('ETU-0018','9782990000093',3)
+)
+INSERT INTO reservation(date_reservation, id_adherent, isbn)
+SELECT date('now', -anciennete || ' days'), a.id_adherent, d.isbn
+FROM demandes d JOIN adherent a ON a.numero_carte = d.carte ORDER BY anciennete DESC;
+
+-- Le retour de Python active la première réservation, la seconde reste en attente.
+UPDATE emprunt SET date_retour_effective = date('now','-1 day')
+WHERE id_exemplaire = (SELECT id_exemplaire FROM exemplaire WHERE code_barre='EX-0026')
+  AND date_retour_effective IS NULL;
+
+-- Troisième série de démonstration : 20 inscriptions sans accès au portail.
+WITH inscriptions(carte, nom, prenom, email, categorie) AS (VALUES
+ ('ETU-0020','El Alaoui','Malak','malak.elalaoui',1),
+ ('ETU-0021','Aït Lahcen','Rayan','rayan.aitlahcen',1),
+ ('ETU-0022','Ghali','Yasmine','yasmine.ghali',1),
+ ('ETU-0023','Bouzidi','Ayoub','ayoub.bouzidi',1),
+ ('ETU-0024','Mernissi','Rim','rim.mernissi',1),
+ ('ETU-0025','Lazrak','Walid','walid.lazrak',1),
+ ('ETU-0026','Slaoui','Ghita','ghita.slaoui',1),
+ ('ETU-0027','Berrichi','Imane','imane.berrichi',1),
+ ('ETU-0028','Kabbaj','Samir','samir.kabbaj',1),
+ ('ETU-0029','El Mokri','Younes','younes.elmokri',1),
+ ('ETU-0030','Bakkali','Sofia','sofia.bakkali',1),
+ ('ETU-0031','Chraïbi','Marouane','marouane.chraibi',1),
+ ('ETU-0032','El Gharbi','Douaa','douaa.elgharbi',1),
+ ('ETU-0033','Naciri','Othmane','othmane.naciri',1),
+ ('ENS-0007','Jouahri','Houda','houda.jouahri',2),
+ ('ENS-0008','Zerouali','Karim','karim.zerouali',2),
+ ('ENS-0009','Benjelloun','Naïma','naima.benjelloun',2),
+ ('ENS-0010','Lahlali','Amine','amine.lahlali',2),
+ ('ADM-0004','Réda','Hind','hind.reda',3),
+ ('ADM-0005','Ouali','Hamid','hamid.ouali',3)
+)
+INSERT INTO adherent(numero_carte, nom, prenom, email, date_fin_validite, id_categorie)
+SELECT carte, nom, prenom, email || '@example.invalid', date('now','+1 year'), categorie
+FROM inscriptions;
+
+-- Éditions et ISBN fictifs. Chaque ligne décrit un titre et ses deux exemplaires.
+CREATE TEMP TABLE nouveautes (
+    isbn TEXT PRIMARY KEY, titre TEXT, nom TEXT, prenom TEXT,
+    theme INTEGER, rayon TEXT, premiere_copie INTEGER
+);
+INSERT INTO nouveautes VALUES
+ ('9782990000192','L''Alchimiste','Coelho','Paulo',2,'LIT-C7',36),
+ ('9782990000208','La Boîte à merveilles','Sefrioui','Ahmed',2,'LIT-C8',38),
+ ('9782990000215','Le Pain nu','Choukri','Mohamed',2,'LIT-C8',40),
+ ('9782990000222','La Nuit sacrée','Ben Jelloun','Tahar',2,'LIT-C8',42),
+ ('9782990000239','Le Dernier Jour d''un condamné','Hugo','Victor',2,'LIT-C1',44),
+ ('9782990000246','La Peste','Camus','Albert',2,'LIT-C3',46),
+ ('9782990000253','Les Trois Mousquetaires','Dumas','Alexandre',2,'LIT-C6',48),
+ ('9782990000260','Voyage au centre de la Terre','Verne','Jules',2,'LIT-C5',50),
+ ('9782990000277','Au Bonheur des Dames','Zola','Émile',2,'LIT-C4',52),
+ ('9782990000284','1984','Orwell','George',2,'LIT-C9',54),
+ ('9782990000291','La Ferme des animaux','Orwell','George',2,'LIT-C9',56),
+ ('9782990000307','Orgueil et Préjugés','Austen','Jane',2,'LIT-C9',58),
+ ('9782990000314','Frankenstein','Shelley','Mary',2,'LIT-C9',60),
+ ('9782990000321','Le Hobbit','Tolkien','J. R. R.',2,'LIT-C9',62),
+ ('9782990000338','Dune','Herbert','Frank',2,'LIT-C9',64),
+ ('9782990000345','Une brève histoire du temps','Hawking','Stephen',3,'SCI-D3',66),
+ ('9782990000352','Cosmos','Sagan','Carl',3,'SCI-D3',68),
+ ('9782990000369','Clean Code','Martin','Robert C.',1,'INFO-B2',70),
+ ('9782990000376','Code','Petzold','Charles',1,'INFO-A1',72),
+ ('9782990000383','La Richesse des nations','Smith','Adam',4,'ECO-E1',74),
+ ('9782990000390','Alchemy','Sutherland','Rory',4,'ECO-E2',76);
+
+INSERT INTO auteur(nom, prenom)
+SELECT DISTINCT nom, prenom FROM nouveautes
+EXCEPT SELECT nom, prenom FROM auteur;
+
+INSERT INTO ouvrage(isbn, titre, annee_edition, editeur, id_theme)
+SELECT isbn, titre, 2026, 'Éditions Strix', theme FROM nouveautes;
+
+INSERT INTO ecrire(isbn, id_auteur)
+SELECT isbn, id_auteur FROM nouveautes JOIN auteur USING(nom, prenom);
+
+WITH copies(delta) AS (VALUES (0), (1))
+INSERT INTO exemplaire(code_barre, etat, rayon, isbn)
+SELECT printf('EX-%04d', premiere_copie + delta), 'NEUF', rayon, isbn
+FROM nouveautes CROSS JOIN copies ORDER BY premiere_copie, delta;
+
+DROP TABLE temp.nouveautes;

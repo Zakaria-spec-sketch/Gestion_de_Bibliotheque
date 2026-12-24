@@ -8,10 +8,10 @@
 </div>
 <div class="leaf recto"><span aria-hidden="true">✦</span>
 <a href="/ouvrages/{{book.isbn}}">{{book.titre}}</a>
-<i></i><small>ROCHD</small></div>
+<i></i><small>STRIX</small></div>
 </div>
 {% endfor %}
-<div class="binding" aria-hidden="true"><div>✦<em>Rochd</em>✦</div></div>
+<div class="binding" aria-hidden="true"><div>✦{% include 'wordmark.html' %}✦</div></div>
 </div>
 {% set count=top|length %}{% include 'turns.html' %}
 </aside>

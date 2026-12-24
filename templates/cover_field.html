@@ -1,0 +1,15 @@
+{% set current = o is defined and o.has_cover %}
+<div class="cover-field">
+  <img class="cover-preview" alt="Aperçu de la couverture"
+       {% if current %}src="{{ url_for('cover', isbn=o.isbn) }}"{% else %}hidden{% endif %}>
+  <div>
+    <label>{{ 'Remplacer la couverture' if current else 'Couverture (facultative)' }}
+      <input type="file" name="couverture" accept="image/jpeg,image/png,image/webp" aria-describedby="cover-help">
+    </label>
+    <small id="cover-help">JPEG, PNG ou WebP · 5 Mo et 20 mégapixels maximum</small>
+    {% if current %}
+    <label class="remove-cover"><input type="checkbox" name="retirer_couverture" value="1"> Retirer la couverture</label>
+    {% endif %}
+  </div>
+</div>
+<script defer src="{{ url_for('static', filename='cover.js') }}"></script>

@@ -1,11 +1,11 @@
 {% set leaves = [(61,83,-33),(119,83,33),(89,51,0),(39,64,-60),(142,63,60),(67,44,-45),(113,44,45),(90,24,0),(32,89,-100),(149,89,100),(53,24,-32),(126,23,32)] %}
 <section class="card grove">
 <svg viewBox="0 0 180 144" width="176" aria-hidden="true">
-<ellipse cx="90" cy="131" rx="63" ry="6" fill="#c8d9bf"/>
+<ellipse cx="90" cy="131" rx="63" ry="6" fill="#0a1224"/>
 <path class="branches" d="M90 130V24M90 106Q52 100 39 64M90 104Q128 97 142 63M90 82L53 24M90 82L126 23M60 94L32 89M120 94L149 89" fill="none" stroke="#906038" stroke-width="5" stroke-linecap="round"/>
 {% for x,y,r in leaves %}
 <g transform="translate({{x}} {{y}}) rotate({{r}})">
-<path class="bud" style="animation-delay:{{350+loop.index*65}}ms" fill="{{ ['#217164','#cb8b35','#548952'][loop.index0%3] if loop.index<=returned else '#d4e2ce' }}" d="M0 9Q-23 -4 0 -20Q23 -4 0 9"/>
+<path class="bud" style="animation-delay:{{350+loop.index*65}}ms" fill="{{ ['#529eff','#cb8b35','#8adfff'][loop.index0%3] if loop.index<=returned else '#394e6c' }}" d="M0 9Q-23 -4 0 -20Q23 -4 0 9"/>
 </g>{% endfor %}
 </svg>
 <div><h2>Mon arbre de lecture</h2><b>{{returned}} prêt{{'s' if returned!=1}} terminé{{'s' if returned!=1}}</b>

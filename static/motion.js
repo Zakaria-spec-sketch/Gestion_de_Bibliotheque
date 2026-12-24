@@ -1,5 +1,5 @@
 (() => {
-  const reduced = window.rochdMotion;
+  const reduced = window.strixMotion;
   const counters = [...document.querySelectorAll('[data-count]')];
   if (counters.length && !reduced.matches) {
     const start = performance.now();
@@ -55,7 +55,7 @@
 })();
 
 (() => {
-  const reduced = window.rochdMotion;
+  const reduced = window.strixMotion;
   if (reduced.matches) return;
 
   if ('IntersectionObserver' in window) {
